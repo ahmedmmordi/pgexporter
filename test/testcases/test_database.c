@@ -701,6 +701,57 @@ cleanup:
    MCTF_FINISH();
 }
 
+MCTF_TEST(test_database_custom_query_no_names)
+{
+   struct configuration* config;
+   struct query* query = NULL;
+   char* stale_names[] = {"wrong"};
+   char* partial_names[] = {"first", NULL};
+   bool server_tested = false;
+
+   pgexporter_test_setup();
+
+   config = (struct configuration*)shmem;
+
+   pgexporter_open_connections();
+
+   for (int i = 0; i < config->number_of_servers && !server_tested; i++)
+   {
+      if (config->servers[i].fd != -1)
+      {
+         MCTF_ASSERT_INT_EQ(pgexporter_custom_query(i, "SELECT 1 AS a, 2 AS b", "test_custom_zero_cols", 0, stale_names, &query), 0,
+                            cleanup, "custom query with columns=0 and stale names failed");
+         MCTF_ASSERT_PTR_NONNULL(query, cleanup, "Query returned NULL");
+         MCTF_ASSERT_INT_EQ(query->number_of_columns, 2, cleanup, "Expected 2 columns, got %d", query->number_of_columns);
+         MCTF_ASSERT_STR_EQ(query->names[0], "a", cleanup, "Expected column name 'a', got '%s'", query->names[0]);
+         MCTF_ASSERT_STR_EQ(query->names[1], "b", cleanup, "Expected column name 'b', got '%s'", query->names[1]);
+
+         pgexporter_free_query(query);
+         query = NULL;
+
+         MCTF_ASSERT_INT_EQ(pgexporter_custom_query(i, "SELECT 1 AS a, 2 AS b", "test_custom_partial_names", 2, partial_names, &query), 0,
+                            cleanup, "custom query with NULL entry in names failed");
+         MCTF_ASSERT_PTR_NONNULL(query, cleanup, "Query returned NULL");
+         MCTF_ASSERT_INT_EQ(query->number_of_columns, 2, cleanup, "Expected 2 columns, got %d", query->number_of_columns);
+         MCTF_ASSERT_STR_EQ(query->names[0], "first", cleanup, "Expected column name 'first', got '%s'", query->names[0]);
+         MCTF_ASSERT_STR_EQ(query->names[1], "b", cleanup, "Expected column name 'b', got '%s'", query->names[1]);
+
+         pgexporter_free_query(query);
+         query = NULL;
+
+         server_tested = true;
+      }
+   }
+
+   MCTF_ASSERT(server_tested, cleanup, "No servers available for custom query test");
+
+cleanup:
+   pgexporter_free_query(query);
+   pgexporter_close_connections();
+   pgexporter_test_teardown();
+   MCTF_FINISH();
+}
+
 static int
 get_connection(SSL** ssl, int* fd)
 {
